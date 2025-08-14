@@ -1,5 +1,5 @@
-//@version=5
-strategy(title='Sniper Ryan Pro - Optimized', shorttitle='Sniper Ryan Pro', overlay=true, pyramiding=0, initial_capital=10000, currency=currency.USD, default_qty_type=strategy.percent_of_equity, default_qty_value=10, commission_type=strategy.commission.percent, commission_value=0.1)
+//@version=6
+strategy(title='Sniper Ryan Pro - Optimized', shorttitle='SniperPro', overlay=true, pyramiding=0, initial_capital=10000, currency=currency.USD, default_qty_type=strategy.percent_of_equity, default_qty_value=10, commission_type=strategy.commission.percent, commission_value=0.1)
 
 //============ Input Parameters ==================================//
 // Timeframe Settings
@@ -141,9 +141,14 @@ if in_short
         in_short := false
 
 //============ Visual Elements ==================================//
-// Plot EMAs with dynamic colors
-ema1_color = ta.rising(ema1, 2) ? color.lime : ta.falling(ema1, 2) ? color.red : color.gray
-ema2_color = ta.rising(ema2, 2) ? color.lime : ta.falling(ema2, 2) ? color.red : color.gray
+// Calculate EMA colors consistently
+ema1_rising = ta.rising(ema1, 2)
+ema1_falling = ta.falling(ema1, 2)
+ema2_rising = ta.rising(ema2, 2)
+ema2_falling = ta.falling(ema2, 2)
+
+ema1_color = ema1_rising ? color.lime : ema1_falling ? color.red : color.gray
+ema2_color = ema2_rising ? color.lime : ema2_falling ? color.red : color.gray
 
 plot(ema1, title="EMA 1", color=ema1_color, linewidth=2)
 plot(ema2, title="EMA 2", color=ema2_color, linewidth=2)
@@ -154,47 +159,69 @@ plot(pf_close, title="Projection", color=color.blue, linewidth=2, style=plot.sty
 // Bar coloring based on signal
 barcolor(signal_histogram > signal_histogram[1] ? color.green : color.red)
 
-// Entry signals
-if show_labels
-    plotshape(longCondition, style=shape.labelup, color=color.lime, text="BUY\nSIGNAL", textcolor=color.black, location=location.belowbar, size=size.normal)
-    plotshape(shortCondition, style=shape.labeldown, color=color.red, text="SELL\nSIGNAL", textcolor=color.black, location=location.abovebar, size=size.normal)
+// Entry signals (moved to global scope)
+plotshape(show_labels and longCondition, style=shape.labelup, color=color.lime, text="BUY\nSIGNAL", textcolor=color.black, location=location.belowbar, size=size.normal)
+plotshape(show_labels and shortCondition, style=shape.labeldown, color=color.red, text="SELL\nSIGNAL", textcolor=color.black, location=location.abovebar, size=size.normal)
+
+// Global line variables to avoid local scope issues
+var line sl_line = na
+var line tp1_line = na
+var line tp2_line = na
+var line tp3_line = na
 
 // Show TP/SL Levels
 if show_levels and (in_long or in_short)
-    // Stop Loss Line
-    sl_line = line.new(bar_index - 1, stop_loss, bar_index + 10, stop_loss, color=color.red, width=2, style=line.style_dashed)
-    line.delete(sl_line[1])
+    // Delete previous lines
+    if not na(sl_line)
+        line.delete(sl_line)
+    if not na(tp1_line)
+        line.delete(tp1_line)
+    if not na(tp2_line)
+        line.delete(tp2_line)
+    if not na(tp3_line)
+        line.delete(tp3_line)
     
-    // Take Profit Lines
-    tp1_line = line.new(bar_index - 1, take_profit_1, bar_index + 10, take_profit_1, color=color.green, width=1, style=line.style_solid)
-    tp2_line = line.new(bar_index - 1, take_profit_2, bar_index + 10, take_profit_2, color=color.orange, width=1, style=line.style_solid)
-    tp3_line = line.new(bar_index - 1, take_profit_3, bar_index + 10, take_profit_3, color=color.yellow, width=1, style=line.style_solid)
-    
-    line.delete(tp1_line[1])
-    line.delete(tp2_line[1])
-    line.delete(tp3_line[1])
+    // Create new lines
+    sl_line := line.new(bar_index - 1, stop_loss, bar_index + 10, stop_loss, color=color.red, width=2, style=line.style_dashed)
+    tp1_line := line.new(bar_index - 1, take_profit_1, bar_index + 10, take_profit_1, color=color.green, width=1, style=line.style_solid)
+    tp2_line := line.new(bar_index - 1, take_profit_2, bar_index + 10, take_profit_2, color=color.orange, width=1, style=line.style_solid)
+    tp3_line := line.new(bar_index - 1, take_profit_3, bar_index + 10, take_profit_3, color=color.yellow, width=1, style=line.style_solid)
 
 //============ Information Table ==================================//
+var table info_table = table.new(position.top_right, 2, 6, bgcolor=color.white, border_width=1)
+
 if show_levels and (in_long or in_short)
-    var table info_table = table.new(position.top_right, 2, 5, bgcolor=color.white, border_width=1)
-    
     table.cell(info_table, 0, 0, "Level", text_color=color.black, bgcolor=color.gray)
     table.cell(info_table, 1, 0, "Price", text_color=color.black, bgcolor=color.gray)
     
     table.cell(info_table, 0, 1, "Entry", text_color=color.black)
     table.cell(info_table, 1, 1, str.tostring(entry_price, "#.####"), text_color=color.black)
     
-    table.cell(info_table, 0, 2, "TP1 (3R)", text_color=color.black)
+    table.cell(info_table, 0, 2, "TP1 (1.5R)", text_color=color.black)
     table.cell(info_table, 1, 2, str.tostring(take_profit_1, "#.####"), text_color=color.green)
     
-    table.cell(info_table, 0, 3, "TP2 (2R)", text_color=color.black)
+    table.cell(info_table, 0, 3, "TP2 (2.5R)", text_color=color.black)
     table.cell(info_table, 1, 3, str.tostring(take_profit_2, "#.####"), text_color=color.orange)
     
-    table.cell(info_table, 0, 4, "TP3 (1R)", text_color=color.black)
+    table.cell(info_table, 0, 4, "TP3 (4.0R)", text_color=color.black)
     table.cell(info_table, 1, 4, str.tostring(take_profit_3, "#.####"), text_color=color.yellow)
     
     table.cell(info_table, 0, 5, "Stop Loss", text_color=color.black)
     table.cell(info_table, 1, 5, str.tostring(stop_loss, "#.####"), text_color=color.red)
+else
+    // Clear table when no position
+    table.cell(info_table, 0, 0, "", text_color=color.white, bgcolor=color.white)
+    table.cell(info_table, 1, 0, "", text_color=color.white, bgcolor=color.white)
+    table.cell(info_table, 0, 1, "", text_color=color.white, bgcolor=color.white)
+    table.cell(info_table, 1, 1, "", text_color=color.white, bgcolor=color.white)
+    table.cell(info_table, 0, 2, "", text_color=color.white, bgcolor=color.white)
+    table.cell(info_table, 1, 2, "", text_color=color.white, bgcolor=color.white)
+    table.cell(info_table, 0, 3, "", text_color=color.white, bgcolor=color.white)
+    table.cell(info_table, 1, 3, "", text_color=color.white, bgcolor=color.white)
+    table.cell(info_table, 0, 4, "", text_color=color.white, bgcolor=color.white)
+    table.cell(info_table, 1, 4, "", text_color=color.white, bgcolor=color.white)
+    table.cell(info_table, 0, 5, "", text_color=color.white, bgcolor=color.white)
+    table.cell(info_table, 1, 5, "", text_color=color.white, bgcolor=color.white)
 
 //============ Performance Metrics ==================================//
 // Calculate win rate and other metrics
@@ -218,6 +245,16 @@ table.cell(perf_table, 0, 3, "Net Profit", text_color=color.black)
 table.cell(perf_table, 1, 3, str.tostring(strategy.netprofit, "#.##"), text_color=strategy.netprofit >= 0 ? color.green : color.red)
 
 //============ Alerts ==================================//
-alertcondition(longCondition, title="Long Signal", message="🚀 SNIPER RYAN: BUY SIGNAL! Entry: {{close}}, TP1: " + str.tostring(long_tp1, "#.####") + ", TP2: " + str.tostring(long_tp2, "#.####") + ", TP3: " + str.tostring(long_tp3, "#.####") + ", SL: " + str.tostring(long_stop, "#.####"))
+// Alert messages as const strings
+LONG_ALERT_MSG = "🚀 SNIPER RYAN: BUY SIGNAL! Check chart for TP/SL levels"
+SHORT_ALERT_MSG = "🎯 SNIPER RYAN: SELL SIGNAL! Check chart for TP/SL levels"
 
-alertcondition(shortCondition, title="Short Signal", message="🎯 SNIPER RYAN: SELL SIGNAL! Entry: {{close}}, TP1: " + str.tostring(short_tp1, "#.####") + ", TP2: " + str.tostring(short_tp2, "#.####") + ", TP3: " + str.tostring(short_tp3, "#.####") + ", SL: " + str.tostring(short_stop, "#.####"))
+alertcondition(longCondition, title="Long Signal", message=LONG_ALERT_MSG)
+alertcondition(shortCondition, title="Short Signal", message=SHORT_ALERT_MSG)
+
+// Alternative: Use alert() for dynamic messages (Pine v6)
+if longCondition
+    alert("🚀 SNIPER RYAN BUY: Entry=" + str.tostring(close, "#.####") + " TP1=" + str.tostring(long_tp1, "#.####") + " TP2=" + str.tostring(long_tp2, "#.####") + " TP3=" + str.tostring(long_tp3, "#.####") + " SL=" + str.tostring(long_stop, "#.####"), alert.freq_once_per_bar)
+
+if shortCondition
+    alert("🎯 SNIPER RYAN SELL: Entry=" + str.tostring(close, "#.####") + " TP1=" + str.tostring(short_tp1, "#.####") + " TP2=" + str.tostring(short_tp2, "#.####") + " TP3=" + str.tostring(short_tp3, "#.####") + " SL=" + str.tostring(short_stop, "#.####"), alert.freq_once_per_bar)
