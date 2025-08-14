@@ -1,0 +1,121 @@
+//@version=5
+indicator("Trading Alert Bot", shorttitle="TAB", overlay=true)
+
+// ===== KONFIGURASI ALERT =====
+// Input untuk threshold harga
+buy_threshold = input.float(4800, title="Buy Alert Price", group="Alert Levels")
+sell_threshold = input.float(5000, title="Sell Alert Price", group="Alert Levels")
+support_level = input.float(4750, title="Support Level", group="Alert Levels")
+resistance_level = input.float(5050, title="Resistance Level", group="Alert Levels")
+
+// Input untuk indikator teknikal
+use_ma_signal = input.bool(true, title="Use Moving Average Signal", group="Technical Indicators")
+ma_length = input.int(20, title="MA Length", group="Technical Indicators")
+use_rsi_signal = input.bool(true, title="Use RSI Signal", group="Technical Indicators")
+rsi_length = input.int(14, title="RSI Length", group="Technical Indicators")
+rsi_overbought = input.int(70, title="RSI Overbought", group="Technical Indicators")
+rsi_oversold = input.int(30, title="RSI Oversold", group="Technical Indicators")
+
+// ===== PERHITUNGAN INDIKATOR =====
+// Moving Average
+ma = ta.sma(close, ma_length)
+
+// RSI
+rsi = ta.rsi(close, rsi_length)
+
+// ===== KONDISI ALERT =====
+// Alert berdasarkan harga
+price_buy_signal = close <= buy_threshold and close[1] > buy_threshold
+price_sell_signal = close >= sell_threshold and close[1] < sell_threshold
+support_break = close < support_level and close[1] >= support_level
+resistance_break = close > resistance_level and close[1] <= resistance_level
+
+// Alert berdasarkan indikator teknikal
+ma_buy_signal = use_ma_signal and ta.crossover(close, ma)
+ma_sell_signal = use_ma_signal and ta.crossunder(close, ma)
+rsi_oversold_signal = use_rsi_signal and rsi < rsi_oversold and rsi[1] >= rsi_oversold
+rsi_overbought_signal = use_rsi_signal and rsi > rsi_overbought and rsi[1] <= rsi_overbought
+
+// Kombinasi sinyal
+buy_signal = price_buy_signal or ma_buy_signal or rsi_oversold_signal
+sell_signal = price_sell_signal or ma_sell_signal or rsi_overbought_signal
+
+// ===== VISUALISASI =====
+// Plot level-level penting
+plot(buy_threshold, color=color.green, linewidth=2, title="Buy Level")
+plot(sell_threshold, color=color.red, linewidth=2, title="Sell Level")
+plot(support_level, color=color.yellow, linewidth=1, title="Support")
+plot(resistance_level, color=color.orange, linewidth=1, title="Resistance")
+plot(ma, color=color.blue, linewidth=1, title="Moving Average")
+
+// Plot sinyal
+plotshape(buy_signal, style=shape.labelup, location=location.belowbar, 
+          color=color.green, size=size.normal, text="BUY")
+plotshape(sell_signal, style=shape.labeldown, location=location.abovebar, 
+          color=color.red, size=size.normal, text="SELL")
+plotshape(support_break, style=shape.xcross, location=location.belowbar, 
+          color=color.yellow, size=size.small, text="SUP")
+plotshape(resistance_break, style=shape.xcross, location=location.abovebar, 
+          color=color.orange, size=size.small, text="RES")
+
+// ===== ALERT CONDITIONS =====
+// Format JSON untuk webhook
+json_format(alert_type, symbol, price, message) =>
+    '{"symbol": "' + symbol + '", "price": "' + str.tostring(price, "#.##") + 
+    '", "alert_type": "' + alert_type + '", "timestamp": "{{time}}", "message": "' + message + 
+    '", "secret": "trading_alert_secret_2024"}'
+
+// Alert untuk sinyal BUY
+if buy_signal
+    message = "SINYAL BELI TERDETEKSI! "
+    if price_buy_signal
+        message += "Harga mencapai level buy " + str.tostring(buy_threshold)
+    if ma_buy_signal
+        message += "Golden cross pada MA " + str.tostring(ma_length)
+    if rsi_oversold_signal
+        message += "RSI oversold: " + str.tostring(rsi, "#.##")
+    
+    alert(json_format("BUY", syminfo.ticker, close, message), alert.freq_once_per_bar)
+
+// Alert untuk sinyal SELL
+if sell_signal
+    message = "SINYAL JUAL TERDETEKSI! "
+    if price_sell_signal
+        message += "Harga mencapai level sell " + str.tostring(sell_threshold)
+    if ma_sell_signal
+        message += "Death cross pada MA " + str.tostring(ma_length)
+    if rsi_overbought_signal
+        message += "RSI overbought: " + str.tostring(rsi, "#.##")
+    
+    alert(json_format("SELL", syminfo.ticker, close, message), alert.freq_once_per_bar)
+
+// Alert untuk support break
+if support_break
+    message = "SUPPORT LEVEL BROKEN! Harga turun di bawah " + str.tostring(support_level)
+    alert(json_format("SUPPORT", syminfo.ticker, close, message), alert.freq_once_per_bar)
+
+// Alert untuk resistance break
+if resistance_break
+    message = "RESISTANCE LEVEL BROKEN! Harga naik di atas " + str.tostring(resistance_level)
+    alert(json_format("BREAKOUT", syminfo.ticker, close, message), alert.freq_once_per_bar)
+
+// ===== TABLE INFO =====
+// Tampilkan info real-time
+if barstate.islast
+    var table info_table = table.new(position.top_right, 2, 8, bgcolor=color.white, border_width=1)
+    table.cell(info_table, 0, 0, "Symbol", text_color=color.black, bgcolor=color.gray)
+    table.cell(info_table, 1, 0, syminfo.ticker, text_color=color.black)
+    table.cell(info_table, 0, 1, "Price", text_color=color.black, bgcolor=color.gray)
+    table.cell(info_table, 1, 1, str.tostring(close, "#.##"), text_color=color.black)
+    table.cell(info_table, 0, 2, "RSI", text_color=color.black, bgcolor=color.gray)
+    table.cell(info_table, 1, 2, str.tostring(rsi, "#.##"), text_color=color.black)
+    table.cell(info_table, 0, 3, "MA", text_color=color.black, bgcolor=color.gray)
+    table.cell(info_table, 1, 3, str.tostring(ma, "#.##"), text_color=color.black)
+    table.cell(info_table, 0, 4, "Buy Level", text_color=color.black, bgcolor=color.green)
+    table.cell(info_table, 1, 4, str.tostring(buy_threshold), text_color=color.white, bgcolor=color.green)
+    table.cell(info_table, 0, 5, "Sell Level", text_color=color.black, bgcolor=color.red)
+    table.cell(info_table, 1, 5, str.tostring(sell_threshold), text_color=color.white, bgcolor=color.red)
+    table.cell(info_table, 0, 6, "Support", text_color=color.black, bgcolor=color.yellow)
+    table.cell(info_table, 1, 6, str.tostring(support_level), text_color=color.black, bgcolor=color.yellow)
+    table.cell(info_table, 0, 7, "Resistance", text_color=color.black, bgcolor=color.orange)
+    table.cell(info_table, 1, 7, str.tostring(resistance_level), text_color=color.white, bgcolor=color.orange)
