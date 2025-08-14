@@ -1,0 +1,223 @@
+//@version=5
+strategy(title='Sniper Ryan Pro - Optimized', shorttitle='Sniper Ryan Pro', overlay=true, pyramiding=0, initial_capital=10000, currency=currency.USD, default_qty_type=strategy.percent_of_equity, default_qty_value=10, commission_type=strategy.commission.percent, commission_value=0.1)
+
+//============ Input Parameters ==================================//
+// Timeframe Settings
+Piriod = input.string('1M', title="Periode Signal", options=['5', '15', '30', '1H', '4H', '1D', '1W', '1M'])
+tf_projection = input.string('1M', title="Trend Projection TF", options=['5', '15', '30', '1H', '4H', '1D', '1W', '1M'])
+
+// EMA Settings
+ema1_length = input.int(13, minval=1, title="EMA 1 Length")
+ema2_length = input.int(21, minval=1, title="EMA 2 Length")
+signal_ema_fast = input.int(13, minval=1, title="Signal EMA Fast")
+signal_ema_slow = input.int(26, minval=1, title="Signal EMA Slow")
+
+// Risk Management Settings
+risk_percent = input.float(2.0, minval=0.1, maxval=10.0, title="Risk per Trade (%)", step=0.1)
+atr_length = input.int(14, minval=1, title="ATR Length for Stop Loss")
+atr_multiplier = input.float(2.0, minval=0.5, maxval=5.0, title="ATR Multiplier for Stop Loss", step=0.1)
+
+// Take Profit Settings
+tp1_ratio = input.float(1.5, minval=0.5, maxval=5.0, title="Take Profit 1 (Risk:Reward Ratio)", step=0.1)
+tp2_ratio = input.float(2.5, minval=0.5, maxval=5.0, title="Take Profit 2 (Risk:Reward Ratio)", step=0.1)
+tp3_ratio = input.float(4.0, minval=0.5, maxval=5.0, title="Take Profit 3 (Risk:Reward Ratio)", step=0.1)
+
+// Position Sizing
+tp1_qty = input.int(30, minval=10, maxval=100, title="TP1 Close Quantity (%)")
+tp2_qty = input.int(40, minval=10, maxval=100, title="TP2 Close Quantity (%)")
+tp3_qty = input.int(30, minval=10, maxval=100, title="TP3 Close Quantity (%)")
+
+// Display Settings
+show_levels = input.bool(true, title="Show TP/SL Levels")
+show_labels = input.bool(true, title="Show Entry/Exit Labels")
+
+//============ Technical Indicators ==================================//
+// ATR for volatility-based stops
+atr = ta.atr(atr_length)
+
+// EMA calculations
+ema1 = ta.ema(close, ema1_length)
+ema2 = ta.ema(close, ema2_length)
+
+// Signal EMAs
+signal_fast = ta.ema(close, signal_ema_fast)
+signal_slow = ta.ema(close, signal_ema_slow)
+signal_histogram = signal_fast - signal_slow
+
+// Higher timeframe data
+htf_open = request.security(syminfo.tickerid, Piriod, open, lookahead=barmerge.lookahead_off)
+htf_close = request.security(syminfo.tickerid, Piriod, close, lookahead=barmerge.lookahead_off)
+
+// Point & Figure for projection
+pf_close = request.security(syminfo.tickerid, tf_projection, close, lookahead=barmerge.lookahead_off)
+
+//============ Enhanced Signal Generation ==================================//
+// Basic crossover conditions
+basic_long = ta.crossover(htf_close, htf_open)
+basic_short = ta.crossunder(htf_close, htf_open)
+
+// Additional filters for better entry
+ema_bullish = ema1 > ema2 and close > ema1
+ema_bearish = ema1 < ema2 and close < ema1
+signal_bullish = signal_histogram > signal_histogram[1] and signal_histogram > 0
+signal_bearish = signal_histogram < signal_histogram[1] and signal_histogram < 0
+
+// Enhanced conditions
+longCondition = basic_long and ema_bullish and signal_bullish
+shortCondition = basic_short and ema_bearish and signal_bearish
+
+//============ Risk Management Calculations ==================================//
+// Calculate position size based on risk percentage
+account_value = strategy.equity
+risk_amount = account_value * (risk_percent / 100)
+
+// Calculate stop loss levels
+long_stop = close - (atr * atr_multiplier)
+short_stop = close + (atr * atr_multiplier)
+
+// Calculate take profit levels for long positions
+long_risk = close - long_stop
+long_tp1 = close + (long_risk * tp1_ratio)
+long_tp2 = close + (long_risk * tp2_ratio)
+long_tp3 = close + (long_risk * tp3_ratio)
+
+// Calculate take profit levels for short positions
+short_risk = short_stop - close
+short_tp1 = close - (short_risk * tp1_ratio)
+short_tp2 = close - (short_risk * tp2_ratio)
+short_tp3 = close - (short_risk * tp3_ratio)
+
+// Position size calculation
+long_qty = risk_amount / long_risk
+short_qty = risk_amount / short_risk
+
+//============ Strategy Execution ==================================//
+var float entry_price = na
+var float stop_loss = na
+var float take_profit_1 = na
+var float take_profit_2 = na
+var float take_profit_3 = na
+var bool in_long = false
+var bool in_short = false
+
+// Long Entry
+if longCondition and not in_long and not in_short
+    strategy.entry("LONG", strategy.long, qty=long_qty)
+    entry_price := close
+    stop_loss := long_stop
+    take_profit_1 := long_tp1
+    take_profit_2 := long_tp2
+    take_profit_3 := long_tp3
+    in_long := true
+    in_short := false
+
+// Short Entry
+if shortCondition and not in_short and not in_long
+    strategy.entry("SHORT", strategy.short, qty=short_qty)
+    entry_price := close
+    stop_loss := short_stop
+    take_profit_1 := short_tp1
+    take_profit_2 := short_tp2
+    take_profit_3 := short_tp3
+    in_short := true
+    in_long := false
+
+// Exit Conditions for Long Positions
+if in_long
+    strategy.exit("TP1", "LONG", limit=take_profit_1, stop=stop_loss, qty_percent=tp1_qty)
+    strategy.exit("TP2", "LONG", limit=take_profit_2, stop=stop_loss, qty_percent=tp2_qty)
+    strategy.exit("TP3", "LONG", limit=take_profit_3, stop=stop_loss, qty_percent=tp3_qty)
+    
+    if strategy.position_size == 0
+        in_long := false
+
+// Exit Conditions for Short Positions
+if in_short
+    strategy.exit("TP1", "SHORT", limit=take_profit_1, stop=stop_loss, qty_percent=tp1_qty)
+    strategy.exit("TP2", "SHORT", limit=take_profit_2, stop=stop_loss, qty_percent=tp2_qty)
+    strategy.exit("TP3", "SHORT", limit=take_profit_3, stop=stop_loss, qty_percent=tp3_qty)
+    
+    if strategy.position_size == 0
+        in_short := false
+
+//============ Visual Elements ==================================//
+// Plot EMAs with dynamic colors
+ema1_color = ta.rising(ema1, 2) ? color.lime : ta.falling(ema1, 2) ? color.red : color.gray
+ema2_color = ta.rising(ema2, 2) ? color.lime : ta.falling(ema2, 2) ? color.red : color.gray
+
+plot(ema1, title="EMA 1", color=ema1_color, linewidth=2)
+plot(ema2, title="EMA 2", color=ema2_color, linewidth=2)
+
+// Plot projection line
+plot(pf_close, title="Projection", color=color.blue, linewidth=2, style=plot.style_line)
+
+// Bar coloring based on signal
+barcolor(signal_histogram > signal_histogram[1] ? color.green : color.red)
+
+// Entry signals
+if show_labels
+    plotshape(longCondition, style=shape.labelup, color=color.lime, text="BUY\nSIGNAL", textcolor=color.black, location=location.belowbar, size=size.normal)
+    plotshape(shortCondition, style=shape.labeldown, color=color.red, text="SELL\nSIGNAL", textcolor=color.black, location=location.abovebar, size=size.normal)
+
+// Show TP/SL Levels
+if show_levels and (in_long or in_short)
+    // Stop Loss Line
+    sl_line = line.new(bar_index - 1, stop_loss, bar_index + 10, stop_loss, color=color.red, width=2, style=line.style_dashed)
+    line.delete(sl_line[1])
+    
+    // Take Profit Lines
+    tp1_line = line.new(bar_index - 1, take_profit_1, bar_index + 10, take_profit_1, color=color.green, width=1, style=line.style_solid)
+    tp2_line = line.new(bar_index - 1, take_profit_2, bar_index + 10, take_profit_2, color=color.orange, width=1, style=line.style_solid)
+    tp3_line = line.new(bar_index - 1, take_profit_3, bar_index + 10, take_profit_3, color=color.yellow, width=1, style=line.style_solid)
+    
+    line.delete(tp1_line[1])
+    line.delete(tp2_line[1])
+    line.delete(tp3_line[1])
+
+//============ Information Table ==================================//
+if show_levels and (in_long or in_short)
+    var table info_table = table.new(position.top_right, 2, 5, bgcolor=color.white, border_width=1)
+    
+    table.cell(info_table, 0, 0, "Level", text_color=color.black, bgcolor=color.gray)
+    table.cell(info_table, 1, 0, "Price", text_color=color.black, bgcolor=color.gray)
+    
+    table.cell(info_table, 0, 1, "Entry", text_color=color.black)
+    table.cell(info_table, 1, 1, str.tostring(entry_price, "#.####"), text_color=color.black)
+    
+    table.cell(info_table, 0, 2, "TP1 (3R)", text_color=color.black)
+    table.cell(info_table, 1, 2, str.tostring(take_profit_1, "#.####"), text_color=color.green)
+    
+    table.cell(info_table, 0, 3, "TP2 (2R)", text_color=color.black)
+    table.cell(info_table, 1, 3, str.tostring(take_profit_2, "#.####"), text_color=color.orange)
+    
+    table.cell(info_table, 0, 4, "TP3 (1R)", text_color=color.black)
+    table.cell(info_table, 1, 4, str.tostring(take_profit_3, "#.####"), text_color=color.yellow)
+    
+    table.cell(info_table, 0, 5, "Stop Loss", text_color=color.black)
+    table.cell(info_table, 1, 5, str.tostring(stop_loss, "#.####"), text_color=color.red)
+
+//============ Performance Metrics ==================================//
+// Calculate win rate and other metrics
+total_trades = strategy.closedtrades
+winning_trades = strategy.wintrades
+win_rate = total_trades > 0 ? (winning_trades / total_trades) * 100 : 0
+
+// Display performance info
+var table perf_table = table.new(position.bottom_right, 2, 4, bgcolor=color.white, border_width=1)
+
+table.cell(perf_table, 0, 0, "Metric", text_color=color.black, bgcolor=color.gray)
+table.cell(perf_table, 1, 0, "Value", text_color=color.black, bgcolor=color.gray)
+
+table.cell(perf_table, 0, 1, "Total Trades", text_color=color.black)
+table.cell(perf_table, 1, 1, str.tostring(total_trades), text_color=color.black)
+
+table.cell(perf_table, 0, 2, "Win Rate", text_color=color.black)
+table.cell(perf_table, 1, 2, str.tostring(win_rate, "#.##") + "%", text_color=win_rate >= 50 ? color.green : color.red)
+
+table.cell(perf_table, 0, 3, "Net Profit", text_color=color.black)
+table.cell(perf_table, 1, 3, str.tostring(strategy.netprofit, "#.##"), text_color=strategy.netprofit >= 0 ? color.green : color.red)
+
+//============ Alerts ==================================//
+alertcondition(longCondition, title="Long Signal", message="🚀 SNIPER RYAN: BUY SIGNAL! Entry: {{close}}, TP1: " + str.tostring(long_tp1, "#.####") + ", TP2: " + str.tostring(long_tp2, "#.####") + ", TP3: " + str.tostring(long_tp3, "#.####") + ", SL: " + str.tostring(long_stop, "#.####"))
+
+alertcondition(shortCondition, title="Short Signal", message="🎯 SNIPER RYAN: SELL SIGNAL! Entry: {{close}}, TP1: " + str.tostring(short_tp1, "#.####") + ", TP2: " + str.tostring(short_tp2, "#.####") + ", TP3: " + str.tostring(short_tp3, "#.####") + ", SL: " + str.tostring(short_stop, "#.####"))
